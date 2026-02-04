@@ -5,8 +5,9 @@ const { PDFDocument, degrees } = PDFLib;
 
 // 状態管理
 let pageList = []; // { id, originalDoc, pageNumber, rotation, fileName, pdfjsDoc }
-let selectedPageId = null;
-let currentViewMode = 'grid'; // 'grid' or 'split'
+let selectedPageIds = new Set(); // 選択中のID集合
+let lastSelectedPageId = null; // Shift選択の起点用
+let currentViewMode = 'split'; // デフォルトは分割表示
 
 // DOM要素
 const appContainer = document.getElementById('app-container');
@@ -40,7 +41,6 @@ const previewObserver = new IntersectionObserver((entries) => {
             const wrapper = entry.target;
             const pageId = wrapper.dataset.id;
             renderPageOnDemand(pageId, wrapper);
-            // 一度レンダリングしたら監視を解除してもよいが、回転などで再描画が必要なため継続
         }
     });
 }, { root: previewArea, rootMargin: '500px' });
@@ -51,6 +51,22 @@ pdfUpload.addEventListener('change', (e) => handleFiles(e.target.files));
 
 viewGridBtn.addEventListener('click', () => setViewMode('grid'));
 viewSplitBtn.addEventListener('click', () => setViewMode('split'));
+
+// ショートカットキーの実装
+document.addEventListener('keydown', (e) => {
+    // 入力フォーム等にフォーカスがある場合は無効
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+        deleteSelectedPage();
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        rotateSelectedPage(90);
+    } else if (e.ctrlKey && e.key.toLowerCase() === 'l') {
+        e.preventDefault();
+        rotateSelectedPage(-90);
+    }
+});
 
 // ドラッグ＆ドロップイベント
 thumbnailContainer.addEventListener('dragover', (e) => {
@@ -68,9 +84,12 @@ thumbnailContainer.addEventListener('drop', (e) => {
 
 // プレビューエリアのスクロールを監視してハイライトを更新
 previewArea.addEventListener('scroll', () => {
-    if (currentViewMode !== 'split') return;
+    if (currentViewMode !== 'split' || selectedPageIds.size > 1) return;
     updateHighlightOnScroll();
 });
+
+// 初期化
+setViewMode('split');
 
 // ビューモード切り替え
 function setViewMode(mode) {
@@ -79,8 +98,9 @@ function setViewMode(mode) {
     viewGridBtn.classList.toggle('active', mode === 'grid');
     viewSplitBtn.classList.toggle('active', mode === 'split');
     
-    if (mode === 'split' && selectedPageId) {
-        scrollToPage(selectedPageId);
+    if (mode === 'split' && selectedPageIds.size > 0) {
+        const firstSelected = Array.from(selectedPageIds)[0];
+        scrollToPage(firstSelected);
     }
 }
 
@@ -135,6 +155,11 @@ async function loadPdf(file) {
         
         addThumbnailToUI(pageId, canvas, i);
         addPreviewPlaceholderToUI(pageId);
+        
+        // 最初に追加されたページを自動選択
+        if (selectedPageIds.size === 0) {
+            selectPage(pageId);
+        }
     }
 }
 
@@ -143,12 +168,11 @@ function addThumbnailToUI(id, canvas, pageNum) {
     const item = document.createElement('div');
     item.className = 'page-item';
     item.dataset.id = id;
-    item.onclick = () => {
-        selectPage(id);
-        if (currentViewMode === 'grid') {
-            setViewMode('split');
+    item.onclick = (e) => {
+        selectPage(id, e.ctrlKey, e.shiftKey);
+        if (currentViewMode === 'split') {
+            scrollToPage(id);
         }
-        scrollToPage(id);
     };
     
     item.innerHTML = `
@@ -190,16 +214,51 @@ async function renderPageOnDemand(id, wrapper) {
     pageData.isRendered = true;
 }
 
-// ページ選択処理 (ハイライトのみ)
-function selectPage(id) {
-    selectedPageId = id;
+// ページ選択処理 (複数選択対応)
+function selectPage(id, isCtrl = false, isShift = false) {
+    if (isShift && lastSelectedPageId) {
+        // 範囲選択
+        const allIds = pageList.map(p => p.id);
+        const startIdx = allIds.indexOf(lastSelectedPageId);
+        const endIdx = allIds.indexOf(id);
+        const [min, max] = startIdx < endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+        
+        if (!isCtrl) selectedPageIds.clear();
+        for (let i = min; i <= max; i++) {
+            selectedPageIds.add(allIds[i]);
+        }
+    } else if (isCtrl) {
+        // 個別トグル
+        if (selectedPageIds.has(id)) {
+            selectedPageIds.delete(id);
+        } else {
+            selectedPageIds.add(id);
+        }
+        lastSelectedPageId = id;
+    } else {
+        // 単一選択
+        selectedPageIds.clear();
+        selectedPageIds.add(id);
+        lastSelectedPageId = id;
+    }
+    
+    updateSelectionUI();
+}
+
+// 選択状態のUI更新
+function updateSelectionUI() {
     document.querySelectorAll('.page-item').forEach(item => {
-        item.classList.toggle('selected', item.dataset.id === id);
+        item.classList.toggle('selected', selectedPageIds.has(item.dataset.id));
     });
     
-    const pageData = pageList.find(p => p.id === id);
-    if (pageData) {
+    if (selectedPageIds.size === 1) {
+        const id = Array.from(selectedPageIds)[0];
+        const pageData = pageList.find(p => p.id === id);
         pageLabel.textContent = `${pageData.fileName} - ページ ${pageData.pageNumber + 1}`;
+    } else if (selectedPageIds.size > 1) {
+        pageLabel.textContent = `${selectedPageIds.size} ページを選択中`;
+    } else {
+        pageLabel.textContent = 'ページを選択してください';
     }
 }
 
@@ -230,8 +289,11 @@ function updateHighlightOnScroll() {
         }
     });
     
-    if (closestId && closestId !== selectedPageId) {
-        selectPage(closestId);
+    if (closestId && !selectedPageIds.has(closestId)) {
+        selectedPageIds.clear();
+        selectedPageIds.add(closestId);
+        lastSelectedPageId = closestId;
+        updateSelectionUI();
     }
 }
 
@@ -242,48 +304,56 @@ function applyRotationToElement(el, rotation) {
     }
 }
 
-// 回転処理
+// 回転処理 (一括)
 window.rotateSelectedPage = function(angle) {
-    if (!selectedPageId) return;
-    const pageData = pageList.find(p => p.id === selectedPageId);
-    if (pageData) {
-        pageData.rotation = (pageData.rotation + angle + 360) % 360;
-        
-        // サムネイル更新
-        const thumbCanvas = document.querySelector(`.page-item[data-id="${selectedPageId}"] canvas`);
-        applyRotationToElement(thumbCanvas, pageData.rotation);
-        
-        // プレビュー更新
-        const previewCanvas = previewList.querySelector(`.preview-wrapper[data-id="${selectedPageId}"] canvas`);
-        if (previewCanvas) {
-            applyRotationToElement(previewCanvas, pageData.rotation);
+    if (selectedPageIds.size === 0) return;
+    
+    selectedPageIds.forEach(id => {
+        const pageData = pageList.find(p => p.id === id);
+        if (pageData) {
+            pageData.rotation = (pageData.rotation + angle + 360) % 360;
+            
+            // サムネイル更新
+            const thumbCanvas = document.querySelector(`.page-item[data-id="${id}"] canvas`);
+            if (thumbCanvas) applyRotationToElement(thumbCanvas, pageData.rotation);
+            
+            // プレビュー更新
+            const previewCanvas = previewList.querySelector(`.preview-wrapper[data-id="${id}"] canvas`);
+            if (previewCanvas) applyRotationToElement(previewCanvas, pageData.rotation);
         }
-    }
+    });
 };
 
-// 削除処理
+// 削除処理 (一括)
 window.deleteSelectedPage = function() {
-    if (!selectedPageId) return;
-    const index = pageList.findIndex(p => p.id === selectedPageId);
-    if (index === -1) return;
+    if (selectedPageIds.size === 0) return;
     
-    const idToDelete = selectedPageId;
-    pageList.splice(index, 1);
+    const idsToDelete = Array.from(selectedPageIds);
     
-    document.querySelector(`.page-item[data-id="${idToDelete}"]`).remove();
-    document.querySelector(`.preview-wrapper[data-id="${idToDelete}"]`).remove();
+    // UIからの削除
+    idsToDelete.forEach(id => {
+        const thumbItem = document.querySelector(`.page-item[data-id="${id}"]`);
+        if (thumbItem) thumbItem.remove();
+        
+        const previewItem = document.querySelector(`.preview-wrapper[data-id="${id}"]`);
+        if (previewItem) previewItem.remove();
+    });
+    
+    // リストからの削除
+    pageList = pageList.filter(p => !selectedPageIds.has(p.id));
+    selectedPageIds.clear();
+    lastSelectedPageId = null;
     
     if (pageList.length > 0) {
-        const nextId = pageList[Math.min(index, pageList.length - 1)].id;
-        selectPage(nextId);
-        if (currentViewMode === 'split') scrollToPage(nextId);
+        // 最初のページを選択
+        selectPage(pageList[0].id);
+        if (currentViewMode === 'split') scrollToPage(pageList[0].id);
     } else {
-        selectedPageId = null;
         emptyState.style.display = 'block';
         dropZone.style.display = 'flex';
         pageLabel.textContent = 'ページを選択してください';
     }
-};
+}
 
 // 並び順同期
 function updatePageOrder() {
@@ -293,12 +363,9 @@ function updatePageOrder() {
 }
 
 function syncPreviewOrder() {
-    // プレビューリストの順序をサムネイルの順序に合わせる
     pageList.forEach(pageData => {
         const wrapper = previewList.querySelector(`.preview-wrapper[data-id="${pageData.id}"]`);
-        if (wrapper) {
-            previewList.appendChild(wrapper);
-        }
+        if (wrapper) previewList.appendChild(wrapper);
     });
 }
 
