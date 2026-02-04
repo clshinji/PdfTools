@@ -16,14 +16,32 @@
         </div>
     </header>
 
-    <main>
-        <div id="thumbnail-container" class="thumbnail-grid">
-            <!-- ここにPDFの各ページがサムネイルとして表示される -->
-            <div id="drop-zone" class="drop-zone">
-                <p>PDFファイルをここにドラッグ＆ドロップするか、<br>「PDFを追加」ボタンを押してください</p>
+    <div class="app-container">
+        <aside class="sidebar">
+            <h2>ページ一覧</h2>
+            <div id="thumbnail-container" class="thumbnail-list">
+                <!-- ここにサムネイルが縦に並ぶ -->
+                <div id="drop-zone" class="drop-zone">
+                    <p>PDFをドロップ</p>
+                </div>
             </div>
-        </div>
-    </main>
+        </aside>
+
+        <main class="main-content">
+            <div id="preview-toolbar" class="toolbar" style="display: none;">
+                <button class="action-btn" onclick="rotateSelectedPage(-90)">左に回転</button>
+                <button class="action-btn" onclick="rotateSelectedPage(90)">右に回転</button>
+                <button class="action-btn btn-delete" onclick="deleteSelectedPage()">ページを削除</button>
+                <span id="page-label" class="page-label"></span>
+            </div>
+            <div id="preview-area" class="preview-area">
+                <div id="empty-state" class="empty-state">
+                    <p>ページを選択するとここにプレビューが表示されます</p>
+                </div>
+                <!-- プレビュー用Canvasがここに挿入される -->
+            </div>
+        </main>
+    </div>
 
     <!-- 外部ライブラリ -->
     <script src="lib/pdf.min.js"></script>

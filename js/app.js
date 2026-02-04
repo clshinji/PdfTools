@@ -4,7 +4,8 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
 const { PDFDocument, degrees } = PDFLib;
 
 // 状態管理
-let pageList = []; // { id, originalDoc, pageNumber, rotation, thumbnailCanvas }
+let pageList = []; // { id, originalDoc, pageNumber, rotation, fileName, pdfjsDoc }
+let selectedPageId = null;
 
 // DOM要素
 const pdfUpload = document.getElementById('pdf-upload');
@@ -12,6 +13,10 @@ const addPdfBtn = document.getElementById('add-pdf-btn');
 const savePdfBtn = document.getElementById('save-pdf-btn');
 const thumbnailContainer = document.getElementById('thumbnail-container');
 const dropZone = document.getElementById('drop-zone');
+const previewArea = document.getElementById('preview-area');
+const previewToolbar = document.getElementById('preview-toolbar');
+const emptyState = document.getElementById('empty-state');
+const pageLabel = document.getElementById('page-label');
 
 // SortableJS の初期化
 const sortable = new Sortable(thumbnailContainer, {
@@ -62,7 +67,6 @@ async function loadPdf(file) {
     const arrayBuffer = await file.arrayBuffer();
     
     // pdf.js でレンダリング用
-    // cMapUrl, cMapPacked を指定（日本語フォントなどの文字化け対策）
     const loadingTask = pdfjsLib.getDocument({
         data: arrayBuffer,
         cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@2.16.105/cmaps/',
@@ -80,7 +84,7 @@ async function loadPdf(file) {
 
     for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i);
-        const viewport = page.getViewport({ scale: 0.5 }); // サムネイルサイズ
+        const viewport = page.getViewport({ scale: 0.3 }); // サムネイルサイズ
         
         const canvas = document.createElement('canvas');
         const context = canvas.getContext('2d');
@@ -93,6 +97,7 @@ async function loadPdf(file) {
         const pageData = {
             id: pageId,
             originalDoc: pdfDoc,
+            pdfjsDoc: pdf,
             pageNumber: i - 1, // 0-indexed
             rotation: 0,
             fileName: file.name
@@ -100,6 +105,11 @@ async function loadPdf(file) {
         
         pageList.push(pageData);
         addThumbnailToUI(pageId, canvas, file.name, i);
+        
+        // 最初に追加されたページを自動選択
+        if (!selectedPageId) {
+            selectPage(pageId);
+        }
     }
 }
 
@@ -108,47 +118,113 @@ function addThumbnailToUI(id, canvas, fileName, pageNum) {
     const item = document.createElement('div');
     item.className = 'page-item';
     item.dataset.id = id;
+    item.onclick = () => selectPage(id);
     
     item.innerHTML = `
         <div class="thumbnail-wrapper">
             <!-- Canvasがここに挿入される -->
         </div>
-        <div class="page-info" title="${fileName}">${fileName} - P.${pageNum}</div>
-        <div class="page-actions">
-            <button class="action-btn" onclick="rotatePage('${id}', -90)">左回転</button>
-            <button class="action-btn" onclick="rotatePage('${id}', 90)">右回転</button>
-            <button class="action-btn btn-delete" onclick="deletePage('${id}')">削除</button>
-        </div>
+        <div class="page-info">P.${pageNum}</div>
     `;
     
     item.querySelector('.thumbnail-wrapper').appendChild(canvas);
     thumbnailContainer.appendChild(item);
 }
 
-// 回転処理
-window.rotatePage = function(id, angle) {
+// ページ選択処理
+async function selectPage(id) {
+    selectedPageId = id;
+    
+    // UIのハイライト更新
+    document.querySelectorAll('.page-item').forEach(item => {
+        item.classList.toggle('selected', item.dataset.id === id);
+    });
+    
     const pageData = pageList.find(p => p.id === id);
+    if (!pageData) return;
+
+    // プレビューの表示
+    emptyState.style.display = 'none';
+    previewToolbar.style.display = 'flex';
+    pageLabel.textContent = `${pageData.fileName} - ページ ${pageData.pageNumber + 1}`;
+    
+    await renderPreview(pageData);
+}
+
+// プレビューレンダリング
+async function renderPreview(pageData) {
+    previewArea.querySelectorAll('.preview-wrapper').forEach(el => el.remove());
+    
+    const page = await pageData.pdfjsDoc.getPage(pageData.pageNumber + 1);
+    const viewport = page.getViewport({ scale: 1.5 }); // 高解像度
+    
+    const wrapper = document.createElement('div');
+    wrapper.className = 'preview-wrapper';
+    
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d');
+    canvas.height = viewport.height;
+    canvas.width = viewport.width;
+    
+    await page.render({ canvasContext: context, viewport: viewport }).promise;
+    
+    // 回転の適用
+    applyRotationToElement(canvas, pageData.rotation);
+    
+    wrapper.appendChild(canvas);
+    previewArea.appendChild(wrapper);
+}
+
+function applyRotationToElement(el, rotation) {
+    el.classList.remove('rotate-90', 'rotate-180', 'rotate-270');
+    if (rotation !== 0) {
+        el.classList.add(`rotate-${rotation}`);
+    }
+}
+
+// 回転処理 (選択中のページに対して)
+window.rotateSelectedPage = function(angle) {
+    if (!selectedPageId) return;
+    
+    const pageData = pageList.find(p => p.id === selectedPageId);
     if (pageData) {
         pageData.rotation = (pageData.rotation + angle + 360) % 360;
-        const item = document.querySelector(`.page-item[data-id="${id}"]`);
-        const canvas = item.querySelector('canvas');
-        canvas.style.transform = `rotate(${pageData.rotation}deg)`;
         
-        // 回転に合わせてクラスを付与（CSSでのサイズ調整用）
-        canvas.classList.remove('rotate-90', 'rotate-180', 'rotate-270');
-        if (pageData.rotation !== 0) {
-            canvas.classList.add(`rotate-${pageData.rotation}`);
+        // サムネイルの回転更新
+        const thumbItem = document.querySelector(`.page-item[data-id="${selectedPageId}"]`);
+        const thumbCanvas = thumbItem.querySelector('canvas');
+        applyRotationToElement(thumbCanvas, pageData.rotation);
+        
+        // プレビューの回転更新
+        const previewCanvas = previewArea.querySelector('canvas');
+        if (previewCanvas) {
+            applyRotationToElement(previewCanvas, pageData.rotation);
         }
     }
 };
 
-// 削除処理
-window.deletePage = function(id) {
-    pageList = pageList.filter(p => p.id !== id);
-    const item = document.querySelector(`.page-item[data-id="${id}"]`);
-    item.remove();
+// 削除処理 (選択中のページに対して)
+window.deleteSelectedPage = function() {
+    if (!selectedPageId) return;
     
-    if (pageList.length === 0) {
+    const index = pageList.findIndex(p => p.id === selectedPageId);
+    if (index === -1) return;
+    
+    const idToDelete = selectedPageId;
+    pageList.splice(index, 1);
+    
+    const thumbItem = document.querySelector(`.page-item[data-id="${idToDelete}"]`);
+    thumbItem.remove();
+    
+    // 次のページを選択
+    if (pageList.length > 0) {
+        const nextSelectIndex = Math.min(index, pageList.length - 1);
+        selectPage(pageList[nextSelectIndex].id);
+    } else {
+        selectedPageId = null;
+        previewArea.querySelectorAll('.preview-wrapper').forEach(el => el.remove());
+        emptyState.style.display = 'block';
+        previewToolbar.style.display = 'none';
         dropZone.style.display = 'flex';
     }
 };
@@ -175,14 +251,10 @@ savePdfBtn.addEventListener('click', async () => {
     try {
         const outPdf = await PDFDocument.create();
         
-        // 全ページを処理
         for (const p of pageList) {
             const [copiedPage] = await outPdf.copyPages(p.originalDoc, [p.pageNumber]);
-            
-            // 回転の適用 (元の回転 + 指定された回転)
             const currentRotation = copiedPage.getRotation().angle;
             copiedPage.setRotation(degrees((currentRotation + p.rotation) % 360));
-            
             outPdf.addPage(copiedPage);
         }
         
