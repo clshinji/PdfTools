@@ -62,7 +62,13 @@ async function loadPdf(file) {
     const arrayBuffer = await file.arrayBuffer();
     
     // pdf.js でレンダリング用
-    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    // cMapUrl, cMapPacked を指定（日本語フォントなどの文字化け対策）
+    const loadingTask = pdfjsLib.getDocument({
+        data: arrayBuffer,
+        cMapUrl: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@2.16.105/cmaps/',
+        cMapPacked: true,
+    });
+    const pdf = await loadingTask.promise;
     
     // pdf-lib で編集用
     const pdfDoc = await PDFDocument.load(arrayBuffer);
