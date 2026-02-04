@@ -17,6 +17,7 @@
             <input type="file" id="pdf-upload" accept="application/pdf" multiple style="display: none;">
             <button id="add-pdf-btn" class="btn">PDFを追加</button>
             <button id="save-pdf-btn" class="btn btn-primary">保存してダウンロード</button>
+            <button id="help-btn" class="btn help-btn" title="使い方ガイド">？</button>
         </div>
     </header>
 
@@ -26,7 +27,6 @@
                 <h2>ページ一覧</h2>
             </div>
             <div id="thumbnail-container" class="thumbnail-list">
-                <!-- ここにサムネイルが並ぶ。ギャラリーモード時はここがメイン表示になる -->
                 <div id="drop-zone" class="drop-zone">
                     <p>PDFファイルをここにドラッグ＆ドロップするか、<br>「PDFを追加」ボタンを押してください</p>
                 </div>
@@ -46,11 +46,58 @@
                 <div id="empty-state" class="empty-state">
                     <p>PDFを追加すると、ここにプレビューが表示されます</p>
                 </div>
-                <div id="preview-list" class="preview-list">
-                    <!-- 連続スクロールプレビューがここに挿入される -->
-                </div>
+                <div id="preview-list" class="preview-list"></div>
             </div>
         </main>
+    </div>
+
+    <!-- ヘルプモーダル -->
+    <div id="help-modal" class="modal-overlay" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>使い方ガイド</h2>
+                <button id="close-modal-btn" class="close-btn">&times;</button>
+            </div>
+            <div class="modal-body">
+                <section>
+                    <h3>基本操作</h3>
+                    <ul>
+                        <li><strong>PDF追加</strong>: ボタンまたはドラッグ＆ドロップで追加。ページ選択中は、その直後に挿入されます。</li>
+                        <li><strong>並び替え</strong>: サムネイルをドラッグ＆ドロップして順序を変更。</li>
+                        <li><strong>表示切替</strong>: 上部のボタンで「ギャラリー」と「分割表示」を切り替え。</li>
+                    </ul>
+                </section>
+                <section>
+                    <h3>複数選択</h3>
+                    <ul>
+                        <li><strong>Ctrl + クリック</strong>: 個別に複数選択／解除。</li>
+                        <li><strong>Shift + クリック</strong>: 範囲をまとめて選択。</li>
+                    </ul>
+                </section>
+                <section>
+                    <h3>ショートカットキー</h3>
+                    <div class="shortcut-grid">
+                        <div class="keys"><kbd>Delete</kbd></div>
+                        <div class="desc">選択ページを削除</div>
+                        
+                        <div class="keys"><kbd>Ctrl</kbd> + <kbd>R</kbd></div>
+                        <div class="desc">右に90度回転</div>
+                        
+                        <div class="keys"><kbd>Ctrl</kbd> + <kbd>L</kbd></div>
+                        <div class="desc">左に90度回転</div>
+                        
+                        <div class="keys"><kbd>Ctrl</kbd> + <kbd>Z</kbd></div>
+                        <div class="desc">元に戻す (Undo)</div>
+                        
+                        <div class="keys"><kbd>Ctrl</kbd> + <kbd>Y</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd></div>
+                        <div class="desc">やり直し (Redo)</div>
+                    </div>
+                </section>
+            </div>
+            <div class="modal-footer">
+                <button id="confirm-modal-btn" class="btn btn-primary">閉じる</button>
+            </div>
+        </div>
     </div>
 
     <!-- 外部ライブラリ -->

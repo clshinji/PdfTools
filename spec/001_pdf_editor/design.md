@@ -5,34 +5,29 @@
 - **ライブラリ**: `pdf.js`, `pdf-lib`, `SortableJS`
 
 ## 2. アプリケーション構造
-- `app-container` に `view-split` または `view-grid` クラスを付与してレイアウトを切り替える。
-- 初期表示は `view-split` とする。
+- `app-container` に `view-split` または `view-grid` クラスを付与。
+- `modal` コンテナを body 直下に配置。
 
 ## 3. 主要機能の実現方法
 
-### 3.1 Undo/Redo (操作履歴)
-- **履歴データ**: `pageList` のディープコピー（参照を含むため、構造のみのコピー）を配列に保持。
-- **スタック**: `undoStack` と `redoStack`。
-- **保存タイミング**:
-    - ファイル読み込み完了時
-    - 回転操作の前
-    - 削除操作の前
-    - 並び替え操作の完了時
-- **復元処理**: `pageList` を過去の状態に置き換え、`thumbnail-container` と `preview-list` を完全に作り直すことで不整合を防ぐ。
+### 3.1 PDFの挿入位置制御
+- `handleFiles` 実行時に、`lastSelectedPageId` または選択中の最後のエレメントから挿入インデックスを特定。
+- `pageList.splice(index, 0, ...newPages)` で一括挿入。
+- `restoreState` を呼んで DOM を再構築。
 
-### 3.2 連続スクロールと遅延レンダリング
-- `IntersectionObserver` による遅延レンダリング。
-- `isRendered` フラグで二重描画を防止。
-- ページ順序が変わった際は、対応するプレビューコンテナの DOM 順序を同期させる。
+### 3.2 ヘルプモーダル
+- CSS による中央配置のオーバーレイ。
+- `display: none` / `flex` での表示切り替え。
+- `localStorage` を使用し、初回起動時に自動表示する。
 
-### 3.3 複数選択ロジック
-- `Set` による複数ID管理。
-- Ctrl/Shift キーを併用した選択範囲の拡張。
+### 3.3 状態復元 (Undo/Redo)
+- `restoreState` による DOM 再利用（継続）。
 
 ## 4. UIデザイン案
-- ヘッダーに Undo/Redo ボタンを追加（任意だが、今回はショートカットキーを主とする）。
+- ヘッダー右端に「ヘルプ（？）」ボタン。
+- モーダル内はグリッド形式でショートカットキーを表示。
 
 ## 5. データモデル
-- `pageList`: `[{ id, originalDoc, pdfjsDoc, pageNumber, rotation, fileName, isRendered }]`
-- `undoStack`: `[pageList_snapshot1, pageList_snapshot2, ...]`
-- `redoStack`: `[...]`
+- `pages`: オブジェクト配列。
+- `undoStack` / `redoStack`: スナップショット履歴。
+- `isFirstVisit`: localStorage 用。
