@@ -10,35 +10,45 @@
     <header>
         <h1>PDF編集ツール</h1>
         <div class="controls">
+            <div class="view-switch">
+                <button id="view-grid-btn" class="btn active" title="ギャラリー表示">ギャラリー</button>
+                <button id="view-split-btn" class="btn" title="分割表示">分割表示</button>
+            </div>
             <input type="file" id="pdf-upload" accept="application/pdf" multiple style="display: none;">
             <button id="add-pdf-btn" class="btn">PDFを追加</button>
             <button id="save-pdf-btn" class="btn btn-primary">保存してダウンロード</button>
         </div>
     </header>
 
-    <div class="app-container">
+    <div id="app-container" class="app-container view-grid">
         <aside class="sidebar">
-            <h2>ページ一覧</h2>
+            <div class="sidebar-header">
+                <h2>ページ一覧</h2>
+            </div>
             <div id="thumbnail-container" class="thumbnail-list">
-                <!-- ここにサムネイルが縦に並ぶ -->
+                <!-- ここにサムネイルが並ぶ。ギャラリーモード時はここがメイン表示になる -->
                 <div id="drop-zone" class="drop-zone">
-                    <p>PDFをドロップ</p>
+                    <p>PDFファイルをここにドラッグ＆ドロップするか、<br>「PDFを追加」ボタンを押してください</p>
                 </div>
             </div>
         </aside>
 
         <main class="main-content">
-            <div id="preview-toolbar" class="toolbar" style="display: none;">
-                <button class="action-btn" onclick="rotateSelectedPage(-90)">左に回転</button>
-                <button class="action-btn" onclick="rotateSelectedPage(90)">右に回転</button>
-                <button class="action-btn btn-delete" onclick="deleteSelectedPage()">ページを削除</button>
-                <span id="page-label" class="page-label"></span>
+            <div id="preview-toolbar" class="toolbar">
+                <span id="page-label" class="page-label">ページを選択してください</span>
+                <div class="page-actions">
+                    <button class="action-btn" onclick="rotateSelectedPage(-90)">左に回転</button>
+                    <button class="action-btn" onclick="rotateSelectedPage(90)">右に回転</button>
+                    <button class="action-btn btn-delete" onclick="deleteSelectedPage()">ページを削除</button>
+                </div>
             </div>
             <div id="preview-area" class="preview-area">
                 <div id="empty-state" class="empty-state">
-                    <p>ページを選択するとここにプレビューが表示されます</p>
+                    <p>PDFを追加すると、ここにプレビューが表示されます</p>
                 </div>
-                <!-- プレビュー用Canvasがここに挿入される -->
+                <div id="preview-list" class="preview-list">
+                    <!-- 連続スクロールプレビューがここに挿入される -->
+                </div>
             </div>
         </main>
     </div>
