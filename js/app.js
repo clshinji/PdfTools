@@ -106,36 +106,38 @@ setViewMode('split');
 
 // 履歴保存 (スナップショット)
 function pushHistory() {
-    // 現在の状態を保存
     const snapshot = pageList.map(p => ({ ...p }));
     undoStack.push(snapshot);
     if (undoStack.length > MAX_HISTORY) undoStack.shift();
-    redoStack = []; // 新しい操作をしたらRedoはクリア
+    redoStack = [];
 }
 
 function undo() {
     if (undoStack.length === 0) return;
-    const currentState = pageList.map(p => ({ ...p }));
-    redoStack.push(currentState);
-    const prevState = undoStack.pop();
-    restoreState(prevState);
+    redoStack.push(pageList.map(p => ({ ...p })));
+    restoreState(undoStack.pop());
 }
 
 function redo() {
     if (redoStack.length === 0) return;
-    const currentState = pageList.map(p => ({ ...p }));
-    undoStack.push(currentState);
-    const nextState = redoStack.pop();
-    restoreState(nextState);
+    undoStack.push(pageList.map(p => ({ ...p })));
+    restoreState(redoStack.pop());
 }
 
-// 状態復元とUI再構築
+// 状態復元とUI再構築 (高速化版)
 async function restoreState(state) {
+    // 既存の要素を一時退避 (Mapに保存)
+    const thumbMap = new Map();
+    document.querySelectorAll('.page-item').forEach(el => thumbMap.set(el.dataset.id, el));
+    
+    const previewMap = new Map();
+    document.querySelectorAll('.preview-wrapper').forEach(el => previewMap.set(el.dataset.id, el));
+
     pageList = state;
     selectedPageIds.clear();
     lastSelectedPageId = null;
 
-    // UIクリア
+    // UIを一旦クリアするが、DOM要素自体は再利用する
     thumbnailContainer.innerHTML = '';
     thumbnailContainer.appendChild(dropZone);
     previewList.innerHTML = '';
@@ -154,26 +156,48 @@ async function restoreState(state) {
     dropZone.style.display = 'none';
     emptyState.style.display = 'none';
 
-    // UI再構築
+    // UI再構築 (DOMの再配置)
     for (let i = 0; i < pageList.length; i++) {
         const p = pageList[i];
-        p.isRendered = false; // 再描画を促す
-
-        // サムネイル再生成 (非同期だが待たずに進める)
-        const page = await p.pdfjsDoc.getPage(p.pageNumber + 1);
-        const viewport = page.getViewport({ scale: 0.3 });
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
-        await page.render({ canvasContext: context, viewport: viewport }).promise;
-        applyRotationToElement(canvas, p.rotation);
         
-        addThumbnailToUI(p.id, canvas, i + 1);
-        addPreviewPlaceholderToUI(p.id);
+        // --- サムネイルの復元 ---
+        let thumbEl = thumbMap.get(p.id);
+        if (thumbEl) {
+            // 回転のみ更新
+            const canvas = thumbEl.querySelector('canvas');
+            if (canvas) applyRotationToElement(canvas, p.rotation);
+            // ページ番号表示のみ更新
+            const info = thumbEl.querySelector('.page-info');
+            if (info) info.textContent = `P.${i + 1}`;
+            thumbnailContainer.appendChild(thumbEl);
+        } else {
+            // 存在しない場合は新規作成 (追加操作のUndoなど)
+            const page = await p.pdfjsDoc.getPage(p.pageNumber + 1);
+            const viewport = page.getViewport({ scale: 0.3 });
+            const canvas = document.createElement('canvas');
+            const context = canvas.getContext('2d');
+            canvas.height = viewport.height;
+            canvas.width = viewport.width;
+            await page.render({ canvasContext: context, viewport: viewport }).promise;
+            applyRotationToElement(canvas, p.rotation);
+            addThumbnailToUI(p.id, canvas, i + 1);
+        }
+
+        // --- プレビューの復元 ---
+        let previewEl = previewMap.get(p.id);
+        if (previewEl) {
+            // 回転のみ更新
+            const canvas = previewEl.querySelector('canvas');
+            if (canvas) applyRotationToElement(canvas, p.rotation);
+            previewList.appendChild(previewEl);
+            previewObserver.observe(previewEl);
+        } else {
+            // 新規作成
+            addPreviewPlaceholderToUI(p.id);
+        }
     }
 
-    // 最初のページを選択
+    // 最初を選択
     if (pageList.length > 0) {
         selectPage(pageList[0].id);
         if (currentViewMode === 'split') scrollToPage(pageList[0].id);
@@ -188,7 +212,7 @@ function setViewMode(mode) {
 }
 
 async function handleFiles(files) {
-    if (files.length > 0) pushHistory(); // 操作前に履歴を保存
+    if (files.length > 0) pushHistory();
     for (const file of files) {
         if (file.type !== 'application/pdf') continue;
         await loadPdf(file);
@@ -321,6 +345,7 @@ function scrollToPage(id) {
 
 function updateHighlightOnScroll() {
     const wrappers = Array.from(previewList.querySelectorAll('.preview-wrapper'));
+    if (wrappers.length === 0) return;
     const areaRect = previewArea.getBoundingClientRect();
     const areaCenter = areaRect.top + areaRect.height / 2;
     let closestId = null, minDiff = Infinity;
@@ -343,7 +368,7 @@ function applyRotationToElement(el, rotation) {
 
 window.rotateSelectedPage = function(angle) {
     if (selectedPageIds.size === 0) return;
-    pushHistory(); // 操作前に保存
+    pushHistory();
     selectedPageIds.forEach(id => {
         const pageData = pageList.find(p => p.id === id);
         if (pageData) {
@@ -358,7 +383,7 @@ window.rotateSelectedPage = function(angle) {
 
 window.deleteSelectedPage = function() {
     if (selectedPageIds.size === 0) return;
-    pushHistory(); // 操作前に保存
+    pushHistory();
     const idsToDelete = Array.from(selectedPageIds);
     idsToDelete.forEach(id => {
         const thumbItem = document.querySelector(`.page-item[data-id="${id}"]`);
