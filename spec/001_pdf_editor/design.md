@@ -10,25 +10,29 @@
 
 ## 3. 主要機能の実現方法
 
-### 3.1 表示モードの切り替え
-- **分割表示モード**: `aside`（サイドバー）を表示。メインエリアには全ページのプレビューを並べる。
-- **ギャラリー表示モード**: `aside` を非表示（またはメインエリア化）。サイドバーにあるサムネイルリストを CSS Grid で大きく表示。
+### 3.1 Undo/Redo (操作履歴)
+- **履歴データ**: `pageList` のディープコピー（参照を含むため、構造のみのコピー）を配列に保持。
+- **スタック**: `undoStack` と `redoStack`。
+- **保存タイミング**:
+    - ファイル読み込み完了時
+    - 回転操作の前
+    - 削除操作の前
+    - 並び替え操作の完了時
+- **復元処理**: `pageList` を過去の状態に置き換え、`thumbnail-container` と `preview-list` を完全に作り直すことで不整合を防ぐ。
 
-### 3.2 複数選択ロジック
-- `selectedPageIds`: `Set` オブジェクトで管理。
-- **Ctrl + クリック**: `Set` への追加・削除（トグル）。
-- **Shift + クリック**: `lastSelectedPageId` から現在のクリック位置までの全ページを `Set` に追加。
-- **通常クリック**: `Set` をクリアして新しいIDのみを追加。
+### 3.2 連続スクロールと遅延レンダリング
+- `IntersectionObserver` による遅延レンダリング。
+- `isRendered` フラグで二重描画を防止。
+- ページ順序が変わった際は、対応するプレビューコンテナの DOM 順序を同期させる。
 
-### 3.3 ショートカットキー
-- `document.addEventListener('keydown')` でキャプチャ。
-- 選択中の全ページに対して、ループ処理で回転・削除を適用。
+### 3.3 複数選択ロジック
+- `Set` による複数ID管理。
+- Ctrl/Shift キーを併用した選択範囲の拡張。
 
-### 3.4 連続スクロールと遅延レンダリング
-- `IntersectionObserver` による遅延レンダリング（継続）。
-- サムネイルとプレビューの同期（継続）。
+## 4. UIデザイン案
+- ヘッダーに Undo/Redo ボタンを追加（任意だが、今回はショートカットキーを主とする）。
 
-## 4. データモデル
-- `selectedPageIds`: 現在選択されているページのIDリスト（Set）。
-- `lastSelectedPageId`: 範囲選択の起点となる最後に選択されたページID。
-- `pages`: オブジェクトの配列（内部管理用）。
+## 5. データモデル
+- `pageList`: `[{ id, originalDoc, pdfjsDoc, pageNumber, rotation, fileName, isRendered }]`
+- `undoStack`: `[pageList_snapshot1, pageList_snapshot2, ...]`
+- `redoStack`: `[...]`
